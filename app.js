@@ -34,6 +34,7 @@ const ACCOUNTS = {
   eljon: { pw: "mokong", role: "admin" },
   blezzy: { pw: "blezzy815", role: "admin" },
   lolen: { pw: "lolen123", role: "user" },
+  johnvie: { pw: "jv123", role: "user" },
   raysalyn: { pw: "r1234", role: "sr" },
 };
 let currentUser = null; // { username, role }
