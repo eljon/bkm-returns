@@ -601,7 +601,7 @@ function renderHistory() {
 
   if (!list.length) {
     if (searchingArchive) {
-      recentList.innerHTML = '<li class="empty">Searching all history…</li>';
+      recentList.innerHTML = `<li class="empty">${archiveError || "Searching all history…"}</li>`;
       return;
     }
     const filtering = terms.length || activeFilters.size || rangeMode;
@@ -611,7 +611,7 @@ function renderHistory() {
   const shown = list.slice(0, HISTORY_SHOW);
   let html = shown.map(renderTxnCard).join("");
   if (searchingArchive) {
-    html += '<li class="empty">Searching older history…</li>';
+    html += `<li class="empty">${archiveError || "Searching older history…"}</li>`;
   } else if (list.length > shown.length) {
     html += `<li class="empty">Showing first ${shown.length} of ${list.length} — refine your search.</li>`;
   }
@@ -619,7 +619,9 @@ function renderHistory() {
 }
 
 searchInput.addEventListener("input", () => {
-  if (searchInput.value.trim() && !rangeMode) ensureArchive();
+  const v = searchInput.value.trim();
+  if (!v) archiveError = ""; // allow a fresh attempt on the next search
+  else if (!rangeMode) ensureArchive();
   renderHistory();
 });
 
@@ -1200,10 +1202,12 @@ const ARCHIVE_MAX = 20000;
 let archiveTxns = [];
 let archiveLoaded = false;
 let archiveLoading = false;
+let archiveError = "";
 
 async function ensureArchive() {
-  if (!db || archiveLoaded || archiveLoading) return;
+  if (!db || archiveLoaded || archiveLoading || archiveError) return;
   archiveLoading = true;
+  renderHistory();
   try {
     const snap = await getDocs(
       query(collection(db, RETURNS), orderBy("createdAt", "desc"), limit(ARCHIVE_MAX))
@@ -1212,6 +1216,10 @@ async function ensureArchive() {
     archiveLoaded = true;
   } catch (err) {
     console.error(err);
+    archiveError =
+      err?.code === "resource-exhausted"
+        ? "Daily Firebase quota reached — can’t search older history right now."
+        : "Couldn’t load older history to search (" + (err?.code || err?.message || "error") + ").";
   } finally {
     archiveLoading = false;
     renderHistory();
