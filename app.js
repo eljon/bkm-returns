@@ -1198,7 +1198,6 @@ function clearDateRange() {
 // Firestore can't do "contains" searches server-side, so to search beyond the
 // live recent window we load the whole collection once per session (only when
 // the user actually searches) and filter it in memory.
-const ARCHIVE_MAX = 20000;
 let archiveTxns = [];
 let archiveLoaded = false;
 let archiveLoading = false;
@@ -1210,7 +1209,7 @@ async function ensureArchive() {
   renderHistory();
   try {
     const snap = await getDocs(
-      query(collection(db, RETURNS), orderBy("createdAt", "desc"), limit(ARCHIVE_MAX))
+      query(collection(db, RETURNS), orderBy("createdAt", "desc"))
     );
     archiveTxns = groupDocs(snap).txns;
     archiveLoaded = true;
