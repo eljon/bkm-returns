@@ -585,26 +585,43 @@ function passesFilters(g) {
 }
 
 function renderHistory() {
-  const source = rangeMode ? rangeTxns : allTxns;
   const terms = (searchInput.value || "").trim().toLowerCase().split(/\s+/).filter(Boolean);
+  // Searching reaches the full archive (loaded on demand); otherwise show the
+  // live recent window (or the chosen date range).
+  let source;
+  if (rangeMode) source = rangeTxns;
+  else if (terms.length) source = archiveLoaded ? archiveTxns : allTxns;
+  else source = allTxns;
+
   const list = source.filter(
     (g) => passesFilters(g) && (!terms.length || txnMatches(g, terms))
   );
 
+  const searchingArchive = terms.length && !rangeMode && !archiveLoaded;
+
   if (!list.length) {
+    if (searchingArchive) {
+      recentList.innerHTML = '<li class="empty">Searching all history…</li>';
+      return;
+    }
     const filtering = terms.length || activeFilters.size || rangeMode;
     recentList.innerHTML = `<li class="empty">${filtering ? "No matching returns." : "No returns logged yet."}</li>`;
     return;
   }
   const shown = list.slice(0, HISTORY_SHOW);
   let html = shown.map(renderTxnCard).join("");
-  if (list.length > shown.length) {
+  if (searchingArchive) {
+    html += '<li class="empty">Searching older history…</li>';
+  } else if (list.length > shown.length) {
     html += `<li class="empty">Showing first ${shown.length} of ${list.length} — refine your search.</li>`;
   }
   recentList.innerHTML = html;
 }
 
-searchInput.addEventListener("input", renderHistory);
+searchInput.addEventListener("input", () => {
+  if (searchInput.value.trim() && !rangeMode) ensureArchive();
+  renderHistory();
+});
 
 // Date-range inputs (History): pull an older span on demand.
 $("rangeFrom").addEventListener("change", applyDateRange);
@@ -1173,6 +1190,32 @@ function clearDateRange() {
   $("rangeFrom").value = "";
   $("rangeTo").value = "";
   renderHistory();
+}
+
+// ---- Full-history search ----------------------------------------------------
+// Firestore can't do "contains" searches server-side, so to search beyond the
+// live recent window we load the whole collection once per session (only when
+// the user actually searches) and filter it in memory.
+const ARCHIVE_MAX = 20000;
+let archiveTxns = [];
+let archiveLoaded = false;
+let archiveLoading = false;
+
+async function ensureArchive() {
+  if (!db || archiveLoaded || archiveLoading) return;
+  archiveLoading = true;
+  try {
+    const snap = await getDocs(
+      query(collection(db, RETURNS), orderBy("createdAt", "desc"), limit(ARCHIVE_MAX))
+    );
+    archiveTxns = groupDocs(snap).txns;
+    archiveLoaded = true;
+  } catch (err) {
+    console.error(err);
+  } finally {
+    archiveLoading = false;
+    renderHistory();
+  }
 }
 
 // ---- Submit -----------------------------------------------------------------
