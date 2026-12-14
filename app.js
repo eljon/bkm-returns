@@ -15,6 +15,7 @@ import {
   where,
   orderBy,
   limit,
+  startAfter,
   serverTimestamp,
   runTransaction,
   writeBatch,
@@ -1171,7 +1172,7 @@ async function applyDateRange() {
     const parts = [orderBy("date", "desc")];
     if (from) parts.push(where("date", ">=", from));
     if (to) parts.push(where("date", "<=", to));
-    parts.push(limit(5000));
+    parts.push(limit(1000));
     const snap = await getDocs(query(collection(db, RETURNS), ...parts));
     rangeTxns = groupDocs(snap).txns;
     rangeMode = true;
@@ -1208,10 +1209,21 @@ async function ensureArchive() {
   archiveLoading = true;
   renderHistory();
   try {
-    const snap = await getDocs(
-      query(collection(db, RETURNS), orderBy("createdAt", "desc"))
-    );
-    archiveTxns = groupDocs(snap).txns;
+    // Load the whole collection in pages of 1000 (the limit value the live
+    // view already uses successfully) to avoid any oversized-limit errors.
+    const PAGE = 1000;
+    const docs = [];
+    let cursor = null;
+    for (let i = 0; i < 300; i++) {
+      const parts = [orderBy("createdAt", "desc")];
+      if (cursor) parts.push(startAfter(cursor));
+      parts.push(limit(PAGE));
+      const snap = await getDocs(query(collection(db, RETURNS), ...parts));
+      snap.forEach((d) => docs.push(d));
+      if (snap.size < PAGE) break;
+      cursor = snap.docs[snap.docs.length - 1];
+    }
+    archiveTxns = groupDocs(docs).txns;
     archiveLoaded = true;
   } catch (err) {
     console.error(err);
