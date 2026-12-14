@@ -278,6 +278,10 @@
       font-family: inherit;
     }
     .chip.active { background: var(--grad); color: #fff; border-color: transparent; }
+    .date-range { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
+    .date-range input[type="date"] { flex: 1; min-width: 0; min-height: 44px; padding: 10px 12px; font-size: 0.95rem; }
+    .date-range .dash { color: var(--muted); }
+    .date-range .chip { flex: 0 0 auto; }
     #recentList, #srList { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
     .txn { padding: 12px 14px; }
     .r-txn-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 6px; }
@@ -509,7 +513,7 @@
   <div class="app">
     <header>
       <!-- Bump this version on each new set of requested changes. -->
-      <h1>BKM ITEM RETURNS <span class="version">v4.6</span></h1>
+      <h1>BKM ITEM RETURNS <span class="version">v4.7</span></h1>
       <button type="button" class="gear" id="gearBtn" aria-label="Settings">⚙</button>
     </header>
 
@@ -574,6 +578,12 @@
       <div class="filters">
         <button type="button" class="chip" data-filter="sr">With SR</button>
         <button type="button" class="chip" data-filter="dr">With DR</button>
+      </div>
+      <div class="date-range">
+        <input type="date" id="rangeFrom" aria-label="From date">
+        <span class="dash">–</span>
+        <input type="date" id="rangeTo" aria-label="To date">
+        <button type="button" class="chip" id="rangeClear">Clear</button>
       </div>
       <ul id="recentList">
         <li class="empty" id="recentEmpty">Loading…</li>
@@ -713,7 +723,7 @@
   </template>
 
   <!-- Bump ?v= together with the version tag so phones fetch fresh JS. -->
-  <script type="module" src="app.js?v=4.6"></script>
+  <script type="module" src="app.js?v=4.7"></script>
   <script>
     if ("serviceWorker" in navigator) {
       window.addEventListener("load", () => {

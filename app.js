@@ -585,13 +585,14 @@ function passesFilters(g) {
 }
 
 function renderHistory() {
+  const source = rangeMode ? rangeTxns : allTxns;
   const terms = (searchInput.value || "").trim().toLowerCase().split(/\s+/).filter(Boolean);
-  const list = allTxns.filter(
+  const list = source.filter(
     (g) => passesFilters(g) && (!terms.length || txnMatches(g, terms))
   );
 
   if (!list.length) {
-    const filtering = terms.length || activeFilters.size;
+    const filtering = terms.length || activeFilters.size || rangeMode;
     recentList.innerHTML = `<li class="empty">${filtering ? "No matching returns." : "No returns logged yet."}</li>`;
     return;
   }
@@ -604,6 +605,11 @@ function renderHistory() {
 }
 
 searchInput.addEventListener("input", renderHistory);
+
+// Date-range inputs (History): pull an older span on demand.
+$("rangeFrom").addEventListener("change", applyDateRange);
+$("rangeTo").addEventListener("change", applyDateRange);
+$("rangeClear").addEventListener("click", clearDateRange);
 
 // History filter chips (With SR / With DR).
 [...document.querySelectorAll(".chip[data-filter]")].forEach((chip) =>
@@ -1055,6 +1061,49 @@ srList.addEventListener("click", async (e) => {
 // without re-reading everything or a manual refresh. Attached lazily the first
 // time History/SR/Settings is opened, then kept alive for the session.
 let txnUnsub = null;
+
+// Build grouped transactions (+ deleted list) from a Firestore snapshot.
+function groupDocs(snap) {
+  const groups = new Map();
+  const deleted = [];
+  snap.forEach((docSnap) => {
+    const r = docSnap.data();
+    const it = {
+      id: docSnap.id,
+      txnNo: r.txnNo || "",
+      customer: r.customer,
+      date: r.date,
+      drNumber: r.drNumber || "",
+      item: r.item,
+      supplier: r.supplier || "",
+      condition: r.condition,
+      qty: r.qty,
+      sr: r.sr || "",
+      editCount: r.editCount || 0,
+      editedAt: r.editedAt || null,
+      editedBy: r.editedBy || "",
+      deletedBy: r.deletedBy || "",
+    };
+    if (r.deleted) {
+      deleted.push(it);
+      return;
+    }
+    const key = r.txnNo || docSnap.id;
+    if (!groups.has(key)) {
+      groups.set(key, {
+        txnNo: r.txnNo || "",
+        seq: r.seq || 0,
+        customer: r.customer,
+        date: r.date,
+        drNumber: r.drNumber || "",
+        items: [],
+      });
+    }
+    groups.get(key).items.push(it);
+  });
+  return { txns: [...groups.values()], deleted };
+}
+
 function ensureTxnSubscription() {
   if (txnUnsub || !db) return;
   if (!txnsLoaded) {
@@ -1065,44 +1114,9 @@ function ensureTxnSubscription() {
   txnUnsub = onSnapshot(
     q,
     (snap) => {
-      const groups = new Map();
-      deletedItems = [];
-      snap.forEach((docSnap) => {
-        const r = docSnap.data();
-        const it = {
-          id: docSnap.id,
-          txnNo: r.txnNo || "",
-          customer: r.customer,
-          date: r.date,
-          drNumber: r.drNumber || "",
-          item: r.item,
-          supplier: r.supplier || "",
-          condition: r.condition,
-          qty: r.qty,
-          sr: r.sr || "",
-          editCount: r.editCount || 0,
-          editedAt: r.editedAt || null,
-          editedBy: r.editedBy || "",
-          deletedBy: r.deletedBy || "",
-        };
-        if (r.deleted) {
-          deletedItems.push(it);
-          return;
-        }
-        const key = r.txnNo || docSnap.id;
-        if (!groups.has(key)) {
-          groups.set(key, {
-            txnNo: r.txnNo || "",
-            seq: r.seq || 0,
-            customer: r.customer,
-            date: r.date,
-            drNumber: r.drNumber || "",
-            items: [],
-          });
-        }
-        groups.get(key).items.push(it);
-      });
-      allTxns = [...groups.values()];
+      const { txns, deleted } = groupDocs(snap);
+      allTxns = txns;
+      deletedItems = deleted;
       txnsLoaded = true;
       renderHistory();
       renderSr();
@@ -1118,6 +1132,47 @@ function ensureTxnSubscription() {
       srList.innerHTML = `<li class="empty">${msg}</li>`;
     }
   );
+}
+
+// ---- Date-range view (History) ---------------------------------------------
+// Pull older returns on demand without keeping them live. When a range is set,
+// History shows a one-shot query for that span; clearing returns to the live
+// recent view. SR/Deleted stay on the live data.
+let rangeMode = false;
+let rangeTxns = [];
+
+async function applyDateRange() {
+  if (!db) return;
+  const from = $("rangeFrom").value;
+  const to = $("rangeTo").value;
+  if (!from && !to) return clearDateRange();
+
+  recentList.innerHTML = '<li class="empty">Loading…</li>';
+  try {
+    const parts = [orderBy("date", "desc")];
+    if (from) parts.push(where("date", ">=", from));
+    if (to) parts.push(where("date", "<=", to));
+    parts.push(limit(5000));
+    const snap = await getDocs(query(collection(db, RETURNS), ...parts));
+    rangeTxns = groupDocs(snap).txns;
+    rangeMode = true;
+    renderHistory();
+  } catch (err) {
+    console.error(err);
+    const msg =
+      err?.code === "resource-exhausted"
+        ? "Daily Firebase quota reached — please try later."
+        : "Could not load that date range.";
+    recentList.innerHTML = `<li class="empty">${msg}</li>`;
+  }
+}
+
+function clearDateRange() {
+  rangeMode = false;
+  rangeTxns = [];
+  $("rangeFrom").value = "";
+  $("rangeTo").value = "";
+  renderHistory();
 }
 
 // ---- Submit -----------------------------------------------------------------
